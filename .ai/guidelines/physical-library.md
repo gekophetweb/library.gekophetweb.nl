@@ -357,8 +357,9 @@ Rules for agents:
   - Never add a published port, reverse proxy or certificate setup for public access;
     TLS terminates at Cloudflare.
   - The tunnel token lives only in `.env`; never commit it or bake it into the image.
-  - The `cloudflared` image stays on `:latest` with `pull_policy: always`; never pin
-    it to a version, so every update pulls the newest connector.
+  - The `cloudflared` and `mariadb` images stay on `:latest` with
+    `pull_policy: always`; never pin them to a version, so every update pulls the
+    newest release.
   - `web` is also published on `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}` for the host
     itself. Keep the localhost default; LAN access is an opt-in via `APP_BIND=0.0.0.0`
     in `.env` (documented in the README). The database stays on `127.0.0.1` always.

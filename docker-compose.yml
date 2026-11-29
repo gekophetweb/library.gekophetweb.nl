@@ -93,8 +93,11 @@ services:
     restart: unless-stopped
     networks: [backend]
 
+  # Deliberately unpinned like cloudflared; MARIADB_AUTO_UPGRADE upgrades the data
+  # directory when a newer major/minor version starts.
   db:
-    image: mariadb:11.4
+    image: mariadb:latest
+    pull_policy: always
     environment:
       MARIADB_DATABASE: ${DB_DATABASE:-library}
       MARIADB_USER: ${DB_USERNAME:-library}
