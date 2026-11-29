@@ -109,6 +109,8 @@ docker compose down
 1. stops at once if another update is still running, the checkout is not on `main`, or
    tracked files have local edits;
 2. pulls the registry images (`mariadb`, `cloudflared`) and recreates only what changed;
+   when a newer `mariadb` image came in, it first dumps the database to `backups/`,
+   because MariaDB upgrades the data directory on start and can't go back down;
 3. when `origin/main` has new commits: dumps the database to `backups/` (newest 14
    kept), fast-forwards the checkout, rebuilds the app image and recreates the
    containers, waiting until they are healthy. Migrations run when `web` starts.

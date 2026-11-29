@@ -9,7 +9,8 @@
 #                                security updates in the base images (PHP, nginx, Node)
 #
 # Every run also pulls the registry images (mariadb, cloudflared); Compose only
-# recreates a container whose image actually changed. Migrations run on their own when
+# recreates a container whose image actually changed. A newer mariadb image is never
+# started before the database has been dumped. Migrations run on their own when
 # `web` starts (AUTORUN_LARAVEL_MIGRATION).
 #
 # Settings (environment variables, all optional):
@@ -97,15 +98,27 @@ fi
 log "Pulling registry images."
 compose pull --quiet --ignore-buildable
 
-if [[ "$code_changed" == false && "$FORCE" == false ]]; then
-    # Recreates db/cloudflared only if the pull above brought a newer image.
-    compose up -d --wait --remove-orphans
-    log "No new commits on origin/$BRANCH (${old_rev:0:7}); containers are up to date."
-    exit 0
+# Is the running db container older than the image just pulled? Then `compose up`
+# starts a newer MariaDB, which upgrades the data directory for good (there is no way
+# back down), so that must not happen without a fresh dump.
+db_image_changed=false
+db_container="$(compose ps --status running --quiet db)"
+if [[ -n "$db_container" ]]; then
+    running_image="$(docker inspect --format '{{.Image}}' "$db_container")"
+    pulled_image="$(docker image inspect --format '{{.Id}}' \
+        "$(docker inspect --format '{{.Config.Image}}' "$db_container")")"
+    if [[ "$running_image" != "$pulled_image" ]]; then
+        db_image_changed=true
+        log "A newer mariadb image was pulled."
+    fi
 fi
 
-# --- 3. Database backup, before migrations can run -------------------------------
-if [[ -n "$(compose ps --status running --quiet db)" ]]; then
+# --- 3. Database backup, before a MariaDB upgrade or migrations can run -----------
+backup_database() {
+    if [[ -z "$db_container" ]]; then
+        log "db container is not running; skipping the backup."
+        return
+    fi
     mkdir -p "$BACKUP_DIR"
     backup_file="$BACKUP_DIR/library-$(date '+%Y%m%d-%H%M%S')-${old_rev:0:7}.sql.gz"
     log "Backing up the database to $backup_file."
@@ -121,8 +134,18 @@ if [[ -n "$(compose ps --status running --quiet db)" ]]; then
     find "$BACKUP_DIR" -maxdepth 1 -name 'library-*.sql.gz' -type f -printf '%T@ %p\n' |
         sort -rn | tail -n "+$((KEEP_BACKUPS + 1))" | cut -d' ' -f2- |
         while IFS= read -r old_backup; do rm -f -- "$old_backup"; done
-else
-    log "db container is not running; skipping the backup."
+}
+
+if [[ "$code_changed" == true || "$FORCE" == true || "$db_image_changed" == true ]]; then
+    backup_database
+fi
+
+if [[ "$code_changed" == false && "$FORCE" == false ]]; then
+    # Recreates db/cloudflared only if the pull above brought a newer image.
+    compose up -d --wait --remove-orphans ||
+        fail "containers did not become healthy; check 'docker compose ps' and 'docker compose logs db'.${backup_file:+ Backup: $backup_file.}"
+    log "No new commits on origin/$BRANCH (${old_rev:0:7}); containers are up to date."
+    exit 0
 fi
 
 # --- 4. Apply ----------------------------------------------------------------------

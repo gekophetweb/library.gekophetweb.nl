@@ -79,8 +79,11 @@ services:
   # Cloudflare Tunnel connector: the only way in from the internet. It dials out to
   # Cloudflare, so no inbound port is needed. The token comes from the Zero Trust
   # dashboard (Networks → Tunnels); point the hostname's ingress at http://web:8080.
+  # Deliberately unpinned: always track the newest release, and pull_policy makes
+  # every `compose up` check the registry for a newer image.
   cloudflared:
-    image: cloudflare/cloudflared:2026.10.7
+    image: cloudflare/cloudflared:latest
+    pull_policy: always
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
@@ -90,8 +93,11 @@ services:
     restart: unless-stopped
     networks: [backend]
 
+  # Deliberately unpinned like cloudflared; MARIADB_AUTO_UPGRADE upgrades the data
+  # directory when a newer major/minor version starts.
   db:
-    image: mariadb:11.4
+    image: mariadb:latest
+    pull_policy: always
     environment:
       MARIADB_DATABASE: ${DB_DATABASE:-library}
       MARIADB_USER: ${DB_USERNAME:-library}
