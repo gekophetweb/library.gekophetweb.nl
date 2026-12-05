@@ -9,6 +9,7 @@
         ['settings.api-keys', 'settings.api-keys*', 'API keys', $missingKeys ?: null],
         ['settings.tokens', 'settings.tokens', 'Phone app', null],
         ['settings.shares', 'settings.shares', 'Shared links', null],
+        ['settings.library', 'settings.library', 'Export & import', null],
         ['settings.sign-in', 'settings.sign-in', 'Sign-in methods', null],
         ['settings.account', 'settings.account', 'Delete account', null],
     ];

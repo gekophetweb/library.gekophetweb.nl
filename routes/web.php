@@ -19,6 +19,7 @@ use App\Http\Controllers\ScanController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\Settings\AppearanceController;
 use App\Http\Controllers\Settings\LibraryShareController;
+use App\Http\Controllers\Settings\LibraryTransferController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\Share\SharedLibraryController;
 use App\Http\Controllers\SuggestionCommentController;
@@ -102,6 +103,9 @@ Route::middleware('auth')->group(function () {
     Route::get('settings/api-keys/{provider}', [SettingsController::class, 'apiKeyGuide'])->name('settings.api-keys.show');
     Route::get('settings/tokens', [SettingsController::class, 'tokens'])->name('settings.tokens');
     Route::get('settings/shares', [SettingsController::class, 'shares'])->name('settings.shares');
+    Route::get('settings/library', [LibraryTransferController::class, 'edit'])->name('settings.library');
+    Route::get('settings/library/export/{format}', [LibraryTransferController::class, 'export'])->whereIn('format', ['json', 'csv'])->name('settings.library.export');
+    Route::post('settings/library/import', [LibraryTransferController::class, 'import'])->middleware('throttle:10,1')->name('settings.library.import');
     Route::get('settings/sign-in', [SettingsController::class, 'signIn'])->name('settings.sign-in');
     Route::get('settings/account', [SettingsController::class, 'account'])->name('settings.account');
     Route::get('settings/appearance', [AppearanceController::class, 'edit'])->name('settings.appearance');
