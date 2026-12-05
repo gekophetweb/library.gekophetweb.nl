@@ -304,6 +304,25 @@ Each user links **their own API keys** for these providers through **user settin
   serialization and token-based auth suitable for a mobile client.
 - Every API response is scoped to the authenticated user's objects.
 
+### 6.1 Export / import
+
+Settings → Export & import (`settings.library`) lets the owner download their library
+and upload it again, to this or another account. See
+[the design](../../docs/superpowers/specs/2026-12-05-library-export-import-design.md).
+
+- **JSON** (`ExportLibrary::document`, `format` `gekophetweb-library`, `version` 1) is the
+  full backup: items, wishlist, every series with its volume list. **CSV** (`LibraryCsv`)
+  is one flat row per item for spreadsheets and other apps. Shared things (categories,
+  languages, publishers, artists, platforms, genres) are written by name or code, never by id.
+- **Import** (`ImportLibrary`) only adds. An item the user already has (same barcode,
+  or without barcode the same category, name, series and volume) is skipped, and no
+  existing row is changed. Unknown categories and languages are row errors, because they
+  are admin data. Publishers, artists, platforms and genres are matched by name or
+  created. Series are matched among the owner's own series only.
+- Import makes **no external calls** and dispatches no jobs. A missing romanization
+  becomes a copy of the name with `name_romanized_auto`, for the admin romanization tools.
+- Changing the JSON shape means a new `version`. Keep reading version 1.
+
 ---
 
 ## 7. Conventions for agents
