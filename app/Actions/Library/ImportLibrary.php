@@ -49,11 +49,13 @@ class ImportLibrary
     /** @var array<string, Series> */
     private array $resolvedSeries;
 
-    /** @var array<string, true> */
-    private array $barcodes;
-
-    /** @var array<string, true> category|name|series|volume of the items without barcode */
-    private array $unbarcoded;
+    /**
+     * What the library has: 'b:<barcode>', or 'u:<category|name|series|volume>' for an item
+     * without barcode. Marked only once an item is saved, so a rolled-back item is not "there".
+     *
+     * @var array<string, true>
+     */
+    private array $seen;
 
     /**
      * Parses a JSON export: refuses anything that is not this app's format and version.
@@ -104,7 +106,7 @@ class ImportLibrary
         $errors = [];
 
         foreach ($document['items'] as $item) {
-            $ref = $item['_ref'] ?? 'item';
+            $ref = is_array($item) ? ($item['_ref'] ?? 'item') : 'item';
 
             try {
                 $row = $this->validate($item);
@@ -112,10 +114,25 @@ class ImportLibrary
                 $errors[] = $ref.': '.$error->getMessage();
 
                 continue;
+            } catch (Throwable) {
+                // A hand-edited file with a list or object where a name belongs.
+                $errors[] = $ref.': could not be read';
+
+                continue;
             }
 
             try {
-                $wasAdded = DB::transaction(fn () => $this->add($item, $row));
+                // The series is saved on its own: an item that fails later must not take it along.
+                $series = filled($item['series'] ?? null) ? DB::transaction(fn () => $this->seriesFor((string) $item['series'])) : null;
+                $key = $this->duplicateKey($item, $row, $series);
+
+                if (isset($this->seen[$key])) {
+                    $skipped++;
+
+                    continue;
+                }
+
+                DB::transaction(fn () => $this->add($item, $row, $series));
             } catch (Throwable $error) {
                 report($error);
                 $errors[] = $ref.': could not be saved';
@@ -123,12 +140,20 @@ class ImportLibrary
                 continue;
             }
 
-            $wasAdded ? $added++ : $skipped++;
+            $this->seen[$key] = true;
+            $added++;
         }
 
         // Series without items in the file still come over, with their volume lists.
         foreach (array_keys($this->fileSeries) as $key) {
-            DB::transaction(fn () => $this->seriesFor((string) $key));
+            try {
+                DB::transaction(fn () => $this->seriesFor((string) $key));
+            } catch (InvalidLibraryFile $error) {
+                $errors[] = 'series '.$key.': '.$error->getMessage();
+            } catch (Throwable $error) {
+                report($error);
+                $errors[] = 'series '.$key.': could not be saved';
+            }
         }
 
         return new ImportReport($added, $skipped, $errors);
@@ -136,17 +161,43 @@ class ImportLibrary
 
     private function loadExisting(): void
     {
-        $objects = CollectionObject::query()->ownedBy($this->user)->with('bookDetail')->get(['id', 'category_id', 'barcode', 'name', 'serie_id']);
-
-        $this->barcodes = $objects->whereNotNull('barcode')->mapWithKeys(fn (CollectionObject $object) => [$object->barcode => true])->all();
-        $this->unbarcoded = $objects->whereNull('barcode')
-            ->mapWithKeys(fn (CollectionObject $object) => [self::identity($object->category_id, $object->name, $object->serie_id, $object->bookDetail?->volume) => true])
+        $this->seen = CollectionObject::query()->ownedBy($this->user)->with('bookDetail')->get(['id', 'category_id', 'barcode', 'name', 'serie_id'])
+            ->mapWithKeys(fn (CollectionObject $object) => [
+                $object->barcode !== null
+                    ? 'b:'.$object->barcode
+                    : self::identity($object->category_id, $object->name, $object->serie_id, $object->bookDetail?->volume) => true,
+            ])
             ->all();
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     * @param  array{category: Category}  $row
+     */
+    private function duplicateKey(array $item, array $row, ?Series $series): string
+    {
+        $barcode = self::barcode($item);
+
+        return $barcode !== null
+            ? 'b:'.$barcode
+            : self::identity($row['category']->id, trim((string) $item['name']), $series?->id, self::volume($item));
     }
 
     private static function identity(int $categoryId, string $name, ?int $seriesId, ?string $volume): string
     {
-        return implode('|', [$categoryId, $name, $seriesId ?? '', $volume ?? '']);
+        return 'u:'.implode('|', [$categoryId, $name, $seriesId ?? '', $volume ?? '']);
+    }
+
+    /** @param  array<string, mixed>  $item */
+    private static function barcode(array $item): ?string
+    {
+        return filled($item['barcode'] ?? null) ? trim((string) $item['barcode']) : null;
+    }
+
+    /** @param  array<string, mixed>  $item */
+    private static function volume(array $item): ?string
+    {
+        return filled($item['volume'] ?? null) ? trim((string) $item['volume']) : null;
     }
 
     /**
@@ -188,9 +239,14 @@ class ImportLibrary
             throw new InvalidLibraryFile('no language given');
         }
 
-        $date = $item['release_date'] ?? null;
-        if (filled($date) && ! self::isDate((string) $date)) {
-            throw new InvalidLibraryFile(sprintf('release date "%s" is not a date (use YYYY-MM-DD)', $date));
+        $date = filled($item['release_date'] ?? null) ? self::date((string) $item['release_date']) : null;
+        if (filled($item['release_date'] ?? null) && $date === null) {
+            throw new InvalidLibraryFile(sprintf('release date "%s" is not a date (use YYYY-MM-DD)', $item['release_date']));
+        }
+
+        // Excel shows a long barcode as a number and saves it that way: 9.78406E+12.
+        if (preg_match('/^\d+([.,]\d+)?E\+?\d+$/i', (string) self::barcode($item)) === 1) {
+            throw new InvalidLibraryFile(sprintf('barcode "%s" was changed into a number by a spreadsheet; import the CSV with the barcode column as text', $item['barcode']));
         }
 
         if (filled($item['series'] ?? null) && ! isset($this->fileSeries[$item['series']])) {
@@ -202,36 +258,21 @@ class ImportLibrary
             'sub_category' => $subCategory,
             'ownership' => $ownership,
             'languages' => array_values(array_unique($languages)),
-            'release_date' => filled($date) ? (string) $date : null,
+            'release_date' => $date,
         ];
     }
 
     /**
+     * Saves one item the library does not have yet (the caller checked that).
+     *
      * @param  array<string, mixed>  $item
      * @param  array{category: Category, sub_category: ?Category, ownership: OwnershipStatus, languages: list<int>, release_date: ?string}  $row
-     * @return bool false when the library already has the item
      */
-    private function add(array $item, array $row): bool
+    private function add(array $item, array $row, ?Series $series): void
     {
-        $barcode = filled($item['barcode'] ?? null) ? trim((string) $item['barcode']) : null;
+        $barcode = self::barcode($item);
         $name = trim((string) $item['name']);
-        $volume = filled($item['volume'] ?? null) ? trim((string) $item['volume']) : null;
-
-        if ($barcode !== null && isset($this->barcodes[$barcode])) {
-            return false;
-        }
-
-        $series = filled($item['series'] ?? null) ? $this->seriesFor((string) $item['series']) : null;
-
-        if ($barcode === null) {
-            $identity = self::identity($row['category']->id, $name, $series?->id, $volume);
-            if (isset($this->unbarcoded[$identity])) {
-                return false;
-            }
-            $this->unbarcoded[$identity] = true;
-        } else {
-            $this->barcodes[$barcode] = true;
-        }
+        $volume = self::volume($item);
 
         $romanized = filled($item['name_romanized'] ?? null) ? (string) $item['name_romanized'] : null;
 
@@ -274,8 +315,6 @@ class ImportLibrary
                 'platform_id' => filled($item['platform'] ?? null) ? Platform::query()->firstOrCreate(['name' => trim((string) $item['platform'])])->id : null,
             ]),
         };
-
-        return true;
     }
 
     /** The user's series for a file series key: matched by source id, else by name, else created with the file's volume list. */
@@ -286,6 +325,9 @@ class ImportLibrary
         }
 
         $entry = $this->fileSeries[$key];
+        if (! is_string($entry['name'] ?? null) || trim($entry['name']) === '') {
+            throw new InvalidLibraryFile('the series has no name');
+        }
         $source = filled($entry['external_source'] ?? null) ? (string) $entry['external_source'] : null;
         $externalId = filled($entry['external_id'] ?? null) ? (string) $entry['external_id'] : null;
 
@@ -307,7 +349,10 @@ class ImportLibrary
             ]);
             $series->user()->associate($this->user)->save();
 
-            foreach ((array) ($entry['volumes'] ?? []) as $volume) {
+            foreach (is_array($entry['volumes'] ?? null) ? $entry['volumes'] : [] as $volume) {
+                if (! is_array($volume)) {
+                    continue;
+                }
                 $number = (string) ($volume['volume_number'] ?? '');
                 if ($number === '') {
                     continue;
@@ -389,10 +434,18 @@ class ImportLibrary
         ];
     }
 
-    private static function isDate(string $date): bool
+    /** A date as Y-m-d, from Y-m-d or the d-m-Y Excel writes in a Dutch locale; null when it is no date. */
+    private static function date(string $date): ?string
     {
-        return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $parts) === 1
-            && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]);
+        $date = trim($date);
+
+        [$year, $month, $day] = match (true) {
+            preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $date, $parts) === 1 => [$parts[1], $parts[2], $parts[3]],
+            preg_match('/^(\d{1,2})-(\d{1,2})-(\d{4})$/', $date, $parts) === 1 => [$parts[3], $parts[2], $parts[1]],
+            default => [0, 0, 0],
+        };
+
+        return checkdate((int) $month, (int) $day, (int) $year) ? sprintf('%04d-%02d-%02d', $year, $month, $day) : null;
     }
 
     private static function time(mixed $value): ?Carbon

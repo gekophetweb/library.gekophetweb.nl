@@ -187,6 +187,54 @@ it('keeps the added date', function () {
     expect(CollectionObject::query()->ownedBy($this->bob)->where('barcode', '9784000000001')->sole()->created_at->toDateTimeString())->toBe('2020-01-02 03:04:05');
 });
 
+it('keeps importing a series after one of its items failed to save', function () {
+    // A row that passes validation but fails while saving (on MariaDB: a too-long volume).
+    CollectionObject::creating(function (CollectionObject $object) {
+        if ($object->name === 'Breaks') {
+            throw new RuntimeException('boom');
+        }
+    });
+
+    $report = importCsv($this->bob, CSV_HEADER
+        ."Books,Manga,owned,9784000000011,Breaks,Breaks,Japanese,,New series,1\n"
+        ."Books,Manga,owned,9784000000012,Works,Works,Japanese,,New series,2\n"
+        ."Books,Manga,owned,9784000000011,Breaks again,Breaks again,Japanese,,New series,1\n");
+
+    expect($report->errors)->toBe(['row 2: could not be saved'])
+        ->and($report->added)->toBe(2)
+        ->and($report->skipped)->toBe(0);
+    $works = CollectionObject::query()->ownedBy($this->bob)->where('name', 'Works')->sole();
+    expect($works->serie->name)->toBe('New series');
+});
+
+it('reports unreadable JSON entries instead of failing the whole import', function () {
+    $document = exportOf($this->alice);
+    $document['items'][0]['category'] = ['books'];
+    $document['items'][1]['series'] = ['x' => 1];
+    $document['series'][] = ['key' => 's9', 'volumes' => 'nope'];
+
+    $report = importJson($this->bob, $document);
+
+    expect($report->added)->toBe(1)
+        ->and($report->errors)->toHaveCount(3)
+        ->and($report->errors[0])->toStartWith('item 1: ')
+        ->and($report->errors[1])->toStartWith('item 2: ')
+        ->and($report->errors[2])->toStartWith('series s9: ');
+});
+
+it('refuses barcodes a spreadsheet turned into numbers', function () {
+    $report = importCsv($this->bob, CSV_HEADER."Books,Manga,owned,9.78406E+12,Excel,Excel,Japanese,,,\n");
+
+    expect($report->added)->toBe(0)
+        ->and($report->errors[0])->toStartWith('row 2: ')->toContain('9.78406E+12');
+});
+
+it('reads release dates in the day-month-year form Excel writes', function () {
+    importCsv($this->bob, CSV_HEADER."Books,Manga,owned,,Dutch,Dutch,Japanese,3-4-2001,,\n");
+
+    expect(CollectionObject::query()->ownedBy($this->bob)->sole()->release_date->format('Y-m-d'))->toBe('2001-04-03');
+});
+
 it('rejects JSON of another format or version', function (string $json) {
     app(ImportLibrary::class)->fromJson($json);
 })->throws(InvalidLibraryFile::class)->with([

@@ -99,6 +99,28 @@ it('numbers items by row', function () {
         ->and($document['items'][1]['ownership'])->toBeNull();
 });
 
+it('keeps cells that start like a formula from being run by a spreadsheet', function () {
+    $this->library['cd']->musicDetail->artist->update(['name' => '=LOVE']);
+    $this->library['game']->update(['name' => '+1 Game']);
+
+    $csv = csvOf(csvDocument($this->user));
+    $items = app(LibraryCsv::class)->read($csv)['items'];
+
+    expect($csv)->toContain(",'=LOVE,")->toContain("'+1 Game")
+        ->and(collect($items)->firstWhere('name', 'Album')['artist']['name'])->toBe('=LOVE')
+        ->and(collect($items)->pluck('name'))->toContain('+1 Game');
+});
+
+it('reads a file saved with semicolons, as Dutch Excel does', function () {
+    $document = app(LibraryCsv::class)->read("category;name;languages\nBooks;Een, twee;Japanese\n");
+
+    expect($document['items'][0])->toMatchArray(['category' => 'Books', 'name' => 'Een, twee', 'languages' => ['Japanese']]);
+});
+
+it('rejects a file that is not UTF-8', function () {
+    app(LibraryCsv::class)->read(mb_convert_encoding("category,name\nBooks,Café\n", 'ISO-8859-1', 'UTF-8'));
+})->throws(InvalidLibraryFile::class, 'UTF-8');
+
 it('rejects a file without name and category columns', function (string $csv) {
     app(LibraryCsv::class)->read($csv);
 })->throws(InvalidLibraryFile::class)->with([

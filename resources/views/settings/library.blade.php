@@ -12,7 +12,7 @@
         <a href="{{ route('settings.library.export', 'json') }}" class="{{ $secondary }}">Download JSON — full backup</a>
         <a href="{{ route('settings.library.export', 'csv') }}" class="{{ $secondary }}">Download CSV — spreadsheets &amp; other apps</a>
     </div>
-    <p class="mb-8 text-sm text-stone-600 dark:text-stone-400">The JSON file is the full backup: it keeps your series with their volume lists and every name. The CSV file has one row per item, for a spreadsheet or another catalogue app, but leaves out the series volume lists.</p>
+    <p class="mb-8 text-sm text-stone-600 dark:text-stone-400">The JSON file is the full backup: it keeps your series with their volume lists and every name. The CSV file has one row per item, for a spreadsheet or another catalogue app, but leaves out the series volume lists. Editing the CSV in Excel? Open it with Data → From Text/CSV and set the barcode column to text, or Excel turns barcodes into numbers; save it as "CSV UTF-8".</p>
 
     <h2 class="mb-2 text-lg font-semibold">Import</h2>
     <p class="mb-3 text-sm text-stone-600 dark:text-stone-400">Adds the items of a JSON or CSV export to your library. Items you already have (same barcode) are skipped; nothing in your library is changed or removed, so importing the same file twice is safe.</p>

@@ -23,6 +23,8 @@ class LibraryCsv
 
     private const SEPARATOR = '; ';
 
+    private const FORMULA = '/^[=+\-@\t\r]/';
+
     /**
      * Writes the BOM (so Excel reads the file as UTF-8), the header and one row per item.
      *
@@ -80,11 +82,19 @@ class LibraryCsv
             $contents = substr($contents, strlen(self::BOM));
         }
 
+        if (! mb_check_encoding($contents, 'UTF-8')) {
+            throw new InvalidLibraryFile('The CSV file is not UTF-8 text. In Excel, save it as "CSV UTF-8".');
+        }
+
+        // Excel in a Dutch (or other comma-decimal) locale saves with semicolons.
+        $firstLine = strtok($contents, "\n") ?: '';
+        $separator = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
+
         $handle = fopen('php://temp', 'r+');
         fwrite($handle, $contents);
         rewind($handle);
 
-        $header = fgetcsv($handle, escape: '');
+        $header = fgetcsv($handle, separator: $separator, escape: '');
         $header = is_array($header) ? array_map(fn ($column) => strtolower(trim((string) $column)), $header) : [];
 
         if (! in_array('name', $header, true) || ! in_array('category', $header, true)) {
@@ -95,7 +105,7 @@ class LibraryCsv
         $items = [];
         $line = 1;
 
-        while (($cells = fgetcsv($handle, escape: '')) !== false) {
+        while (($cells = fgetcsv($handle, separator: $separator, escape: '')) !== false) {
             $line++;
 
             if ($cells === [null]) {
@@ -104,7 +114,7 @@ class LibraryCsv
 
             $row = [];
             foreach ($header as $index => $column) {
-                $value = isset($cells[$index]) ? trim((string) $cells[$index]) : '';
+                $value = isset($cells[$index]) ? self::unguard(trim((string) $cells[$index])) : '';
                 $row[$column] = $value === '' ? null : $value;
             }
 
@@ -175,7 +185,22 @@ class LibraryCsv
     /** @param  resource  $handle */
     private function put($handle, array $cells): void
     {
-        fputcsv($handle, $cells, eol: "\n", escape: '');
+        fputcsv($handle, array_map(self::guard(...), $cells), eol: "\n", escape: '');
+    }
+
+    /**
+     * A cell a spreadsheet would run as a formula (an artist called "=LOVE", or anything a
+     * catalogue sent) gets a leading apostrophe, which spreadsheets show as text.
+     */
+    private static function guard(mixed $cell): mixed
+    {
+        return is_string($cell) && preg_match(self::FORMULA, $cell) === 1 ? "'".$cell : $cell;
+    }
+
+    /** Undoes guard(): an apostrophe before a formula character. */
+    private static function unguard(string $cell): string
+    {
+        return str_starts_with($cell, "'") && preg_match(self::FORMULA, substr($cell, 1)) === 1 ? substr($cell, 1) : $cell;
     }
 
     /** @return list<string> */
