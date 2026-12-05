@@ -6,8 +6,11 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** Book-only data: the author and the volume / book number (`3.5` for a side story). */
-#[Fillable(['object_id', 'artist_id', 'volume', 'volume_sort'])]
+/**
+ * Book-only data: the author and the volume / book number (`3.5` for a side story).
+ * `volume_manual` marks a number the user set by hand, which a series sync never overwrites.
+ */
+#[Fillable(['object_id', 'artist_id', 'volume', 'volume_sort', 'volume_manual'])]
 class BookDetail extends Model
 {
     protected $primaryKey = 'object_id';
@@ -16,7 +19,7 @@ class BookDetail extends Model
 
     protected function casts(): array
     {
-        return ['volume_sort' => 'decimal:2'];
+        return ['volume_sort' => 'decimal:2', 'volume_manual' => 'boolean'];
     }
 
     /** @return BelongsTo<CollectionObject, $this> */
