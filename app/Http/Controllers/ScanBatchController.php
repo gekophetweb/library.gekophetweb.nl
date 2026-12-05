@@ -137,6 +137,20 @@ class ScanBatchController extends Controller
         return redirect()->route('scan.batches.show', $batch);
     }
 
+    /**
+     * Throws away a list that was never committed, with its scanned codes. Nothing on it
+     * reached the collection, and no lookup job runs for a draft (jobs start on commit).
+     */
+    public function destroy(Request $request, ScanBatch $batch): RedirectResponse
+    {
+        $this->authorizeBatch($request, $batch);
+        abort_unless($batch->isDraft(), 409, 'This batch was already committed.');
+
+        $batch->delete();
+
+        return redirect()->route('scan.batches.index')->with('status', 'Batch deleted.');
+    }
+
     public function commit(Request $request, ScanBatch $batch): RedirectResponse
     {
         $this->authorizeBatch($request, $batch);

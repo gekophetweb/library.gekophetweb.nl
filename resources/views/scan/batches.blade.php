@@ -44,7 +44,17 @@
                             ])>{{ $statuses[$batch->status] ?? $batch->status }}</span>
                         </td>
                         <td class="px-4 py-3 text-right">
-                            <a href="{{ route('scan.batches.show', $batch) }}" class="{{ $secondary }}">{{ $batch->isDraft() ? 'Continue' : 'Open' }}</a>
+                            <div class="flex items-center justify-end gap-3">
+                                <a href="{{ route('scan.batches.show', $batch) }}" class="{{ $secondary }}">{{ $batch->isDraft() ? 'Continue' : 'Open' }}</a>
+                                @if ($batch->isDraft())
+                                    <form method="POST" action="{{ route('scan.batches.destroy', $batch) }}" data-delete-batch="{{ $batch->id }}"
+                                          onsubmit="return confirm(@js('Delete this batch and its '.$batch->items_count.' scanned '.Str::plural('code', $batch->items_count).'?'))">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button class="text-xs text-red-700 underline dark:text-red-400">Delete</button>
+                                    </form>
+                                @endif
+                            </div>
                         </td>
                     </tr>
                 @empty

@@ -1,5 +1,13 @@
 <?php
 
+use App\Models\Artist;
+use App\Models\Category;
+use App\Models\CollectionObject;
+use App\Models\Genre;
+use App\Models\Language;
+use App\Models\Platform;
+use App\Models\Publisher;
+use App\Models\Series;
 use App\Models\SsoProvider;
 use App\Services\Auth\SsoDriverFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -165,4 +173,61 @@ function fakeSso(User $user): void
             };
         }
     });
+}
+
+/*
+|--------------------------------------------------------------------------
+| Library export / import
+|--------------------------------------------------------------------------
+|
+| A small library with one of everything an export carries: a manga in a series (with a
+| volume list), a wished-for CD with an artist, and a game on a platform. Needs
+| CatalogueSeeder.
+|
+*/
+
+/** @return array{manga: CollectionObject, cd: CollectionObject, game: CollectionObject, series: Series} */
+function libraryWithEverything(\App\Models\User $user): array
+{
+    $category = fn (string $slug) => Category::query()->where('slug', $slug)->sole();
+    $ja = Language::query()->where('code', 'ja')->sole();
+
+    $series = Series::factory()->for($user)->create([
+        'name' => 'ベルセルク', 'name_romanized' => 'Berserk', 'name_english' => null,
+        'external_source' => 'ndl', 'external_id' => 'berserk-1',
+    ]);
+    $series->volumes()->create(['volume_number' => '3', 'volume_sort' => 3, 'edition' => '', 'title' => 'ベルセルク 3', 'isbns' => ['9784000000001'], 'release_date' => '1990-12']);
+
+    $manga = CollectionObject::factory()->for($user)->create([
+        'category_id' => $category('books')->id,
+        'sub_category_id' => $category('manga')->id,
+        'barcode' => '9784000000001',
+        'name' => 'ベルセルク 3', 'name_romanized' => 'Berserk 3', 'name_english' => 'Berserk 3',
+        'publisher_id' => Publisher::factory()->create(['name' => '白泉社', 'name_romanized' => 'Hakusensha'])->id,
+        'release_date' => '1990-12-01',
+        'serie_id' => $series->id,
+    ]);
+    $manga->languages()->attach($ja);
+    $manga->genres()->attach(Genre::factory()->create(['category_id' => $category('books')->id, 'name' => 'Seinen']));
+    $author = Artist::factory()->create(['name' => '三浦建太郎', 'name_romanized' => 'Kentaro Miura']);
+    $author->languages()->attach($ja);
+    $manga->bookDetail()->create(['artist_id' => $author->id, 'volume' => '3', 'volume_sort' => 3, 'volume_manual' => true]);
+
+    $music = $category('music');
+    $cd = CollectionObject::factory()->for($user)->wishlisted()->create([
+        'category_id' => $music->id,
+        'sub_category_id' => Category::query()->where('parent_id', $music->id)->where('slug', 'cd')->sole()->id,
+        'barcode' => '4988000000002', 'name' => 'Album', 'name_romanized' => 'Album', 'publisher_id' => null, 'release_date' => null,
+    ]);
+    $cd->languages()->attach($ja);
+    $cd->musicDetail()->create(['artist_id' => Artist::factory()->create(['name' => 'Band', 'name_romanized' => 'Band'])->id]);
+
+    $game = CollectionObject::factory()->for($user)->create([
+        'category_id' => $category('games')->id, 'sub_category_id' => null,
+        'barcode' => null, 'name' => 'Game', 'name_romanized' => 'Game', 'publisher_id' => null,
+    ]);
+    $game->languages()->attach(Language::query()->where('code', 'en')->sole());
+    $game->gameDetail()->create(['platform_id' => Platform::query()->firstOrCreate(['name' => 'Switch'])->id]);
+
+    return compact('manga', 'cd', 'game', 'series');
 }

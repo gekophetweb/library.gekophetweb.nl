@@ -1,10 +1,13 @@
 <?php
 
+use App\Jobs\ProcessScanBatch;
 use App\Models\Category;
+use App\Models\CollectionObject;
 use App\Models\Language;
 use App\Models\ScanBatch;
 use App\Models\User;
 use Database\Seeders\CatalogueSeeder;
+use Illuminate\Support\Facades\DB;
 
 beforeEach(function () {
     $this->seed(CatalogueSeeder::class);
@@ -55,4 +58,58 @@ it('links to the batch list from the library and a batch, once there is one', fu
 
     $this->get(route('home'))->assertSee(route('scan.batches.index'));
     $this->get(route('scan.batches.show', $batch))->assertSee(route('scan.batches.index'));
+});
+
+it('lets the owner delete a batch that was not committed, with its codes', function () {
+    $owned = CollectionObject::factory()->for($this->user)->create();
+    $draft = listTestBatch($this->user, ScanBatch::DRAFT, ['pending', 'pending']);
+    $done = listTestBatch($this->user, ScanBatch::DONE, ['added']);
+
+    $this->actingAs($this->user)->get(route('scan.batches.index'))
+        ->assertSee('data-delete-batch="'.$draft->id.'"', false)
+        ->assertDontSee('data-delete-batch="'.$done->id.'"', false);
+    $this->get(route('scan.batches.show', $draft))->assertSee('Delete this batch');
+
+    $this->delete(route('scan.batches.destroy', $draft))
+        ->assertRedirect(route('scan.batches.index'))
+        ->assertSessionHas('status', 'Batch deleted.');
+
+    expect($draft->fresh())->toBeNull()
+        ->and(DB::table('scan_batch_items')->where('scan_batch_id', $draft->id)->count())->toBe(0)
+        ->and($done->fresh())->not->toBeNull()
+        ->and($owned->fresh())->not->toBeNull();
+});
+
+it('refuses to delete a committed batch, and keeps what it added', function (string $status) {
+    $batch = listTestBatch($this->user, $status, ['pending']);
+    $object = CollectionObject::factory()->for($this->user)->create();
+    $batch->items()->first()->update(['status' => 'added', 'object_id' => $object->id]);
+
+    $this->actingAs($this->user)->get(route('scan.batches.show', $batch))->assertDontSee('Delete this batch');
+    $this->delete(route('scan.batches.destroy', $batch))->assertStatus(409);
+
+    expect($batch->fresh())->not->toBeNull()
+        ->and($batch->items()->count())->toBe(1)
+        ->and($object->fresh())->not->toBeNull();
+})->with([ScanBatch::QUEUED, ScanBatch::PROCESSING, ScanBatch::DONE]);
+
+it('does not let another user delete a batch', function () {
+    $batch = listTestBatch($this->user, ScanBatch::DRAFT, ['pending']);
+
+    $this->actingAs(User::factory()->create())
+        ->delete(route('scan.batches.destroy', $batch))
+        ->assertNotFound();
+
+    expect($batch->fresh())->not->toBeNull()->and($batch->items()->count())->toBe(1);
+});
+
+it('drops a queued lookup quietly when its batch is gone', function () {
+    $batch = listTestBatch($this->user, ScanBatch::QUEUED, ['pending']);
+    $job = new ProcessScanBatch($batch);
+    $batch->delete();
+
+    dispatch($job);
+
+    expect(ScanBatch::query()->count())->toBe(0)
+        ->and(DB::table('scan_batch_items')->count())->toBe(0);
 });
