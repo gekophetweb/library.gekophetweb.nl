@@ -30,7 +30,7 @@ class LinkSeries
     {
         $series = $this->findByName($object, $name) ?? $this->create($object, new SeriesReference('manual', '', $name));
 
-        return $this->apply($object, $series, $volume);
+        return $this->apply($object, $series, $volume, manual: true);
     }
 
     /** One of the owner's own series, picked by hand. */
@@ -38,7 +38,7 @@ class LinkSeries
     {
         abort_unless($series->user_id === $object->user_id, 404);
 
-        return $this->apply($object, $series, $volume);
+        return $this->apply($object, $series, $volume, manual: true);
     }
 
     /** Takes the item out of its series; the series itself and its volume list stay. */
@@ -47,13 +47,14 @@ class LinkSeries
         $object->update(['serie_id' => null]);
     }
 
-    private function apply(CollectionObject $object, Series $series, ?VolumeNumber $volume): Series
+    /** $manual: the volume number was typed by the user, so a series sync never replaces it. */
+    private function apply(CollectionObject $object, Series $series, ?VolumeNumber $volume, bool $manual = false): Series
     {
-        DB::transaction(function () use ($object, $series, $volume) {
+        DB::transaction(function () use ($object, $series, $volume, $manual) {
             $object->update(['serie_id' => $series->id, 'series_suggestion' => null]);
 
             if ($volume !== null) {
-                $object->bookDetail()->updateOrCreate([], ['volume' => (string) $volume, 'volume_sort' => $volume->toFloat()]);
+                $object->bookDetail()->updateOrCreate([], ['volume' => (string) $volume, 'volume_sort' => $volume->toFloat(), 'volume_manual' => $manual]);
             }
         });
 

@@ -35,8 +35,10 @@ class UpdateCollectionObject
             match ($object->category->kind) {
                 CategoryKind::Books => $object->bookDetail()->updateOrCreate([], [
                     'artist_id' => $data['artist_id'] ?? null,
-                    'volume' => ($volume = VolumeNumber::parse($data['volume'] ?? null)) ? (string) $volume : null,
+                    'volume' => $number = ($volume = VolumeNumber::parse($data['volume'] ?? null)) ? (string) $volume : null,
                     'volume_sort' => $volume?->toFloat(),
+                    // A number changed here is the user's own: a series sync never replaces it.
+                    'volume_manual' => $number !== null && ($number !== $object->bookDetail?->volume || (bool) $object->bookDetail?->volume_manual),
                 ]),
                 CategoryKind::Music => $object->musicDetail()->updateOrCreate([], ['artist_id' => $data['artist_id'] ?? null]),
                 CategoryKind::Games => $object->gameDetail()->updateOrCreate([], ['platform_id' => $data['platform_id'] ?? null]),

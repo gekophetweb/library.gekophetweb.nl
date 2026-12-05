@@ -76,7 +76,8 @@ class SyncSeriesVolumes implements ShouldBeUnique, ShouldQueue
 
     /**
      * An item whose barcode the source lists under a volume takes that volume's number:
-     * a wrong number from the scan (NDL's whole-set record says "1") is put right.
+     * a wrong number from the scan (NDL's whole-set record says "1") is put right. A number
+     * the user set by hand stays: sources list ISBNs under the wrong volume too.
      */
     private function correctItemVolumes(): void
     {
@@ -93,7 +94,7 @@ class SyncSeriesVolumes implements ShouldBeUnique, ShouldQueue
             ->each(function (CollectionObject $object) use ($byIsbn) {
                 $volume = $byIsbn[$object->barcode] ?? null;
 
-                if ($volume === null || (float) $object->bookDetail?->volume_sort === (float) $volume->volume_sort) {
+                if ($volume === null || $object->bookDetail?->volume_manual || (float) $object->bookDetail?->volume_sort === (float) $volume->volume_sort) {
                     return;
                 }
 
