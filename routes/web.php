@@ -83,6 +83,7 @@ Route::middleware('auth')->group(function () {
     Route::post('scan/single/add', [ScanController::class, 'add'])->name('scan.single.add');
     Route::get('scan/batches', [ScanBatchController::class, 'index'])->name('scan.batches.index');
     Route::get('scan/batches/{batch}', [ScanBatchController::class, 'show'])->name('scan.batches.show');
+    Route::delete('scan/batches/{batch}', [ScanBatchController::class, 'destroy'])->name('scan.batches.destroy');
     Route::post('scan/batches/{batch}/items', [ScanBatchController::class, 'storeItem'])->name('scan.batches.items.store');
     Route::post('scan/batches/{batch}/items/bulk', [ScanBatchController::class, 'storeItems'])->name('scan.batches.items.bulk');
     Route::delete('scan/batches/{batch}/items/{item}', [ScanBatchController::class, 'destroyItem'])->name('scan.batches.items.destroy');

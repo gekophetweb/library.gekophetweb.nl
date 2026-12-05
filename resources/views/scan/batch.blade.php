@@ -148,4 +148,13 @@
             <button class="{{ $primary }}">Add {{ $items->count() }} {{ Str::plural('item', $items->count()) }} to my {{ $toWishlist ? 'wishlist' : 'collection' }}</button>
         </form>
     @endif
+
+    @if ($batch->isDraft())
+        <form method="POST" action="{{ route('scan.batches.destroy', $batch) }}" class="mt-6" data-delete-batch="{{ $batch->id }}"
+              onsubmit="return confirm(@js('Delete this batch and its '.$items->count().' scanned '.Str::plural('code', $items->count()).'? Nothing on it is in your '.($toWishlist ? 'wishlist' : 'collection').' yet.'))">
+            @csrf
+            @method('DELETE')
+            <button class="text-sm text-red-700 underline dark:text-red-400">Delete this batch</button>
+        </form>
+    @endif
 </x-layout>

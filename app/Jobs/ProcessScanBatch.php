@@ -14,14 +14,16 @@ use App\Support\Catalogue\CatalogueContext;
 use App\Support\Scan\ScanSetup;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Attributes\DeleteWhenMissingModels;
 use Illuminate\Support\Facades\Context;
 use Throwable;
 
 /**
  * Commits a batch scan (guidelines §4.2): looks every pending item up and adds the ones
  * found, owned or to the wishlist as the batch says. Runs on the queue; re-running only
- * touches items still pending.
+ * touches items still pending. A batch deleted in the meantime drops the job quietly.
  */
+#[DeleteWhenMissingModels]
 class ProcessScanBatch implements ShouldQueue
 {
     use Queueable;
