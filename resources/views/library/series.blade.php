@@ -88,6 +88,9 @@
                         <span class="block text-xs">{{ $volume->edition }}</span>
                     @endif
                     <span class="block text-xs">{{ ['owned' => 'Owned', 'wanted' => 'Wanted', 'missing' => 'Missing', 'other_edition' => 'Other edition'][$entry['state']] }}</span>
+                    @unless ($volume->exists)
+                        <span class="block text-xs text-stone-500 dark:text-stone-400" data-unlisted>Not in the source's list</span>
+                    @endunless
                     @if (filled($volume->isbns))
                         {{-- The ISBN of the item you have first, so it is easy to compare with the book. --}}
                         <ul class="mt-1 space-y-0.5 font-mono text-[0.7rem] leading-tight text-stone-500 dark:text-stone-400" data-volume-isbns>

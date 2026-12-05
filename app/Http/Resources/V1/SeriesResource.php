@@ -53,6 +53,8 @@ class SeriesResource extends JsonResource
                     'isbns' => $entry['volume']->isbns ?? [],
                     'state' => $entry['state'],
                     'object_id' => $entry['object']?->id,
+                    // False for a volume only the user's own item knows: the source does not list it.
+                    'listed' => $entry['volume']->exists,
                 ])->values(),
             ]),
         ];
